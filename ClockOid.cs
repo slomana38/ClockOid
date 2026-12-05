@@ -50,11 +50,13 @@ namespace ClockOid
         private readonly Button stopwatchReset;
         private readonly Button alarmSet;
         private readonly Button format;
+        private readonly Button compactSize;
         private readonly ToggleButton theme;
         private readonly ToggleButton chime;
         private readonly ToggleButton pin;
         private Mode mode;
         private bool twelveHour;
+        private bool compactWindow;
         private bool alarmOn;
         private bool ringing;
         private bool invalidAlarm;
@@ -85,11 +87,13 @@ namespace ClockOid
             alarmSet = Find<Button>("AlarmSet");
             alarmInput = Find<TextBox>("AlarmInput");
             format = Find<Button>("Format");
+            compactSize = Find<Button>("CompactSize");
             theme = Find<ToggleButton>("Theme");
             chime = Find<ToggleButton>("Chime");
             pin = Find<ToggleButton>("Pin");
 
             LoadSettings();
+            ApplyWindowSize();
             ApplyTheme(false);
             lastChimeHour = HourOf(DateTime.Now);
             alarmInput.Text = FormatAlarmTime();
@@ -113,6 +117,12 @@ namespace ClockOid
             theme.Loaded += (sender, args) => AttachSwitchThumb();
             chime.Click += (sender, args) => { SaveSettings(); Refresh(DateTime.Now); };
             pin.Click += (sender, args) => { Window.Topmost = pin.IsChecked == true; SaveSettings(); };
+            compactSize.Click += (sender, args) =>
+            {
+                compactWindow = !compactWindow;
+                ApplyWindowSize();
+                SaveSettings();
+            };
             Find<Button>("Minimize").Click += (sender, args) => Window.WindowState = WindowState.Minimized;
             Find<Button>("Close").Click += (sender, args) => Window.Close();
             Find<Grid>("TitleBar").MouseLeftButtonDown += (sender, args) =>
@@ -128,6 +138,15 @@ namespace ClockOid
         private T Find<T>(string name) where T : class
         {
             return (T)Window.FindName(name);
+        }
+
+        private void ApplyWindowSize()
+        {
+            Window.Width = compactWindow ? 350 : 412;
+            Window.Height = compactWindow ? 275 : 324;
+            string label = compactWindow ? "Pencereyi normal boyuta getir" : "Pencereyi küçült";
+            compactSize.ToolTip = label;
+            AutomationProperties.SetName(compactSize, label);
         }
 
         private void ApplyTheme(bool animate)
@@ -380,6 +399,7 @@ namespace ClockOid
                 pin.IsChecked = values[4] == "1";
                 if (DateTime.TryParseExact(values[5], "yyyy-MM-dd", Digits, DateTimeStyles.None, out last)) lastAlarmDate = last;
                 theme.IsChecked = values.Length > 6 && values[6] == "1";
+                compactWindow = values.Length > 7 && values[7] == "1";
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -392,7 +412,8 @@ namespace ClockOid
                 Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
                 string temporary = settingsPath + ".tmp";
                 File.WriteAllLines(temporary, new[] { FormatAlarmTime(), Flag(alarmOn), Flag(twelveHour),
-                    Flag(chime.IsChecked == true), Flag(pin.IsChecked == true), lastAlarmDate.ToString("yyyy-MM-dd", Digits), Flag(theme.IsChecked == true) });
+                    Flag(chime.IsChecked == true), Flag(pin.IsChecked == true), lastAlarmDate.ToString("yyyy-MM-dd", Digits),
+                    Flag(theme.IsChecked == true), Flag(compactWindow) });
                 if (File.Exists(settingsPath)) File.Replace(temporary, settingsPath, null);
                 else File.Move(temporary, settingsPath);
             }

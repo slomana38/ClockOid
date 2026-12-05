@@ -1,6 +1,6 @@
 # ClockOid
 
-ClockOid, Windows için **412 × 324 piksellik** küçük bir WPF masaüstü saatidir. Yedi parçalı ekran görünümü, sade kontrolleri ve animasyonlu geçişleriyle masaüstünde az yer kaplar.
+ClockOid, Windows için **412 × 324 piksellik** küçük bir WPF masaüstü saatidir. İsteğe bağlı **350 × 275** kompakt görünüm de sunar. Yedi parçalı ekran görünümü, sade kontrolleri ve animasyonlu geçişleriyle masaüstünde az yer kaplar.
 
 ## İlham
 
@@ -10,6 +10,7 @@ ClockOid, fiziksel Kenko KK-613D'nin kompakt masa ve araç saati biçiminden, se
 
 - **Saat**, **Kronometre** ve **Alarm** ekranları
 - Güneş ve ay simgeli, animasyonlu açık/koyu tema anahtarı
+- Pencereyi küçültme düğmesi ve kompakt boyut seçeneği
 - Pencereyi diğer pencerelerin üstünde tutma seçeneği
 - 12 veya 24 saat biçimi ve Türkçe tarih gösterimi
 - Kronometrede ilk saat boyunca saniyenin yüzde biri basamağı

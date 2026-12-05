@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ClockOid" Width="412" Height="324" WindowStartupLocation="CenterScreen"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        ResizeMode="NoResize" UseLayoutRounding="True" FontFamily="Segoe UI" Language="tr-TR">
+        ResizeMode="CanMinimize" UseLayoutRounding="True" FontFamily="Segoe UI" Language="tr-TR">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary x:Key="LightPalette">
@@ -144,7 +144,8 @@
             </Style>
         </ResourceDictionary>
     </Window.Resources>
-    <Border x:Name="Case" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="19" Padding="15,9,15,13">
+    <Viewbox Stretch="Uniform" ClipToBounds="True">
+    <Border x:Name="Case" Width="412" Height="324" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="19" Padding="15,9,15,13">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="42"/>
@@ -160,9 +161,13 @@
                     <TextBlock Text="ClockOid" FontSize="17" FontWeight="Bold" VerticalAlignment="Center" Margin="9,0,0,1"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <ToggleButton x:Name="Theme" Style="{StaticResource ThemeSwitch}" Margin="0,0,16,0" AutomationProperties.Name="Karanlık tema"/>
-                    <ToggleButton x:Name="Pin" Content="Üstte tut" ToolTip="Pencereyi diğer pencerelerin üstünde tut" Height="30" Margin="0,0,7,0"/>
-                    <Button x:Name="Minimize" Width="30" Height="30" Padding="0" AutomationProperties.Name="Küçült" ToolTip="Küçült">
+                    <ToggleButton x:Name="Theme" Style="{StaticResource ThemeSwitch}" Margin="0,0,10,0" AutomationProperties.Name="Karanlık tema"/>
+                    <ToggleButton x:Name="Pin" Content="Üstte tut" ToolTip="Pencereyi diğer pencerelerin üstünde tut" Height="30" Margin="0,0,4,0"/>
+                    <Button x:Name="CompactSize" Width="28" Height="30" Padding="0" Margin="0,0,2,0"
+                            AutomationProperties.Name="Pencereyi küçült" ToolTip="Pencereyi küçült">
+                        <Path Data="M5,1 H1 V5 M9,1 H13 V5 M13,9 V13 H9 M5,13 H1 V9" Stroke="{DynamicResource Ink}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </Button>
+                    <Button x:Name="Minimize" Width="30" Height="30" Padding="0" Margin="0,0,2,0" AutomationProperties.Name="Görev çubuğuna indir" ToolTip="Görev çubuğuna indir">
                         <Path Data="M0,0 H10" Stroke="{DynamicResource Ink}" StrokeThickness="1.35"/>
                     </Button>
                     <Button x:Name="Close" Width="30" Height="30" Padding="0" AutomationProperties.Name="Kapat" ToolTip="Kapat">
@@ -231,4 +236,5 @@
             </Border>
         </Grid>
     </Border>
+    </Viewbox>
 </Window>
