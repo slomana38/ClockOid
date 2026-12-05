@@ -12,6 +12,7 @@ using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace ClockOid
@@ -37,7 +38,9 @@ namespace ClockOid
         private readonly Stopwatch stopwatch = new Stopwatch();
         private readonly DispatcherTimer timer = new DispatcherTimer();
         private readonly TranslateTransform switchShift = new TranslateTransform();
+        private readonly ScaleTransform layoutScale = new ScaleTransform(1, 1);
         private readonly SegmentDisplay display;
+        private readonly Grid layoutRoot;
         private readonly Grid screenContent;
         private readonly Border alarmHighlight;
         private readonly TextBlock title;
@@ -51,6 +54,10 @@ namespace ClockOid
         private readonly Button alarmSet;
         private readonly Button format;
         private readonly Button compactSize;
+        private readonly TextBlock pinLabel;
+        private readonly System.Windows.Shapes.Path pinIcon;
+        private readonly Image logo;
+        private readonly BitmapFrame windowIcon;
         private readonly ToggleButton theme;
         private readonly ToggleButton chime;
         private readonly ToggleButton pin;
@@ -60,6 +67,12 @@ namespace ClockOid
         private bool alarmOn;
         private bool ringing;
         private bool invalidAlarm;
+        private double normalWindowWidth = 412;
+        private double compactWindowWidth = 350;
+        private double resizeStartPointerX;
+        private double resizeStartWidth;
+        private double resizeStartRight;
+        private Matrix resizeTransformFromDevice = Matrix.Identity;
         private TimeSpan alarmTime = TimeSpan.FromHours(7);
         private DateTime lastAlarmDate = DateTime.MinValue;
         private DateTime lastChimeHour;
@@ -73,6 +86,8 @@ namespace ClockOid
             using (Stream markup = Assembly.GetExecutingAssembly().GetManifestResourceStream("ClockWindow.xaml"))
                 Window = (Window)XamlReader.Load(markup);
 
+            layoutRoot = Find<Grid>("LayoutRoot");
+            layoutRoot.LayoutTransform = layoutScale;
             title = Find<TextBlock>("ScreenTitle");
             state = Find<TextBlock>("ScreenState");
             note = Find<TextBlock>("ScreenNote");
@@ -88,9 +103,23 @@ namespace ClockOid
             alarmInput = Find<TextBox>("AlarmInput");
             format = Find<Button>("Format");
             compactSize = Find<Button>("CompactSize");
+            pinLabel = Find<TextBlock>("PinLabel");
+            pinIcon = Find<System.Windows.Shapes.Path>("PinIcon");
+            logo = Find<Image>("Logo");
             theme = Find<ToggleButton>("Theme");
             chime = Find<ToggleButton>("Chime");
             pin = Find<ToggleButton>("Pin");
+
+            using (Stream icon = Assembly.GetExecutingAssembly().GetManifestResourceStream("ClockOid.ico"))
+            {
+                var decoder = new IconBitmapDecoder(icon, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                BitmapFrame largestFrame = decoder.Frames[0];
+                foreach (BitmapFrame frame in decoder.Frames)
+                    if (frame.PixelWidth > largestFrame.PixelWidth) largestFrame = frame;
+                windowIcon = largestFrame;
+            }
+            Window.Icon = windowIcon;
+            logo.Source = windowIcon;
 
             LoadSettings();
             ApplyWindowSize();
@@ -119,10 +148,19 @@ namespace ClockOid
             pin.Click += (sender, args) => { Window.Topmost = pin.IsChecked == true; SaveSettings(); };
             compactSize.Click += (sender, args) =>
             {
+                SaveCurrentWindowWidth();
                 compactWindow = !compactWindow;
                 ApplyWindowSize();
                 SaveSettings();
             };
+            Thumb leftResize = Find<Thumb>("LeftResize");
+            leftResize.DragStarted += (sender, args) => BeginHorizontalResize();
+            leftResize.DragDelta += (sender, args) => UpdateHorizontalResize(true);
+            leftResize.DragCompleted += (sender, args) => CompleteHorizontalResize();
+            Thumb rightResize = Find<Thumb>("RightResize");
+            rightResize.DragStarted += (sender, args) => BeginHorizontalResize();
+            rightResize.DragDelta += (sender, args) => UpdateHorizontalResize(false);
+            rightResize.DragCompleted += (sender, args) => CompleteHorizontalResize();
             Find<Button>("Minimize").Click += (sender, args) => Window.WindowState = WindowState.Minimized;
             Find<Button>("Close").Click += (sender, args) => Window.Close();
             Find<Grid>("TitleBar").MouseLeftButtonDown += (sender, args) =>
@@ -131,6 +169,7 @@ namespace ClockOid
             };
 
             timer.Tick += (sender, args) => Tick(DateTime.Now);
+            Window.SizeChanged += (sender, args) => UpdateLayoutSize();
             Window.Closed += (sender, args) => timer.Stop();
             SwitchTo(Mode.Clock);
         }
@@ -142,11 +181,70 @@ namespace ClockOid
 
         private void ApplyWindowSize()
         {
-            Window.Width = compactWindow ? 350 : 412;
+            Window.MinWidth = compactWindow ? 320 : 380;
+            Window.MinHeight = compactWindow ? 275 : 324;
+            Window.Width = compactWindow ? compactWindowWidth : normalWindowWidth;
             Window.Height = compactWindow ? 275 : 324;
             string label = compactWindow ? "Pencereyi normal boyuta getir" : "Pencereyi küçült";
             compactSize.ToolTip = label;
             AutomationProperties.SetName(compactSize, label);
+            UpdateLayoutSize();
+        }
+
+        private void UpdateLayoutSize()
+        {
+            double scale = compactWindow ? 0.85 : 1.0;
+            double windowWidth = Window.ActualWidth > 0 ? Window.ActualWidth : Window.Width;
+            double windowHeight = Window.ActualHeight > 0 ? Window.ActualHeight : Window.Height;
+            layoutScale.ScaleX = scale;
+            layoutScale.ScaleY = scale;
+            layoutRoot.Width = Math.Max(1, (windowWidth - 32) / scale);
+            layoutRoot.Height = Math.Max(1, (windowHeight - 24) / scale);
+            bool compactHeader = layoutRoot.Width < 365;
+            pinLabel.Visibility = compactHeader ? Visibility.Collapsed : Visibility.Visible;
+            pinIcon.Visibility = compactHeader ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void BeginHorizontalResize()
+        {
+            PresentationSource source = PresentationSource.FromVisual(Window);
+            resizeTransformFromDevice = source == null || source.CompositionTarget == null
+                ? Matrix.Identity : source.CompositionTarget.TransformFromDevice;
+            resizeStartPointerX = CurrentPointerScreenX();
+            resizeStartWidth = Window.Width;
+            resizeStartRight = Window.Left + resizeStartWidth;
+        }
+
+        private void UpdateHorizontalResize(bool fromLeft)
+        {
+            double horizontalChange = CurrentPointerScreenX() - resizeStartPointerX;
+            ApplyHorizontalResize(horizontalChange, fromLeft);
+        }
+
+        private double CurrentPointerScreenX()
+        {
+            Point pointerInScreenPixels = Window.PointToScreen(Mouse.GetPosition(Window));
+            return resizeTransformFromDevice.Transform(pointerInScreenPixels).X;
+        }
+
+        private void ApplyHorizontalResize(double horizontalChange, bool fromLeft)
+        {
+            double minimumWidth = compactWindow ? 320 : 380;
+            double width = Math.Max(minimumWidth, resizeStartWidth + (fromLeft ? -horizontalChange : horizontalChange));
+            Window.Width = width;
+            if (fromLeft) Window.Left = resizeStartRight - width;
+        }
+
+        private void CompleteHorizontalResize()
+        {
+            SaveCurrentWindowWidth();
+            SaveSettings();
+        }
+
+        private void SaveCurrentWindowWidth()
+        {
+            if (compactWindow) compactWindowWidth = Window.Width;
+            else normalWindowWidth = Window.Width;
         }
 
         private void ApplyTheme(bool animate)
@@ -400,6 +498,9 @@ namespace ClockOid
                 if (DateTime.TryParseExact(values[5], "yyyy-MM-dd", Digits, DateTimeStyles.None, out last)) lastAlarmDate = last;
                 theme.IsChecked = values.Length > 6 && values[6] == "1";
                 compactWindow = values.Length > 7 && values[7] == "1";
+                double storedWidth;
+                if (values.Length > 8 && TryReadWidth(values[8], 380, out storedWidth)) normalWindowWidth = storedWidth;
+                if (values.Length > 9 && TryReadWidth(values[9], 320, out storedWidth)) compactWindowWidth = storedWidth;
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -413,7 +514,8 @@ namespace ClockOid
                 string temporary = settingsPath + ".tmp";
                 File.WriteAllLines(temporary, new[] { FormatAlarmTime(), Flag(alarmOn), Flag(twelveHour),
                     Flag(chime.IsChecked == true), Flag(pin.IsChecked == true), lastAlarmDate.ToString("yyyy-MM-dd", Digits),
-                    Flag(theme.IsChecked == true), Flag(compactWindow) });
+                    Flag(theme.IsChecked == true), Flag(compactWindow), normalWindowWidth.ToString("R", Digits),
+                    compactWindowWidth.ToString("R", Digits) });
                 if (File.Exists(settingsPath)) File.Replace(temporary, settingsPath, null);
                 else File.Move(temporary, settingsPath);
             }
@@ -424,6 +526,12 @@ namespace ClockOid
         private static string Flag(bool value)
         {
             return value ? "1" : "0";
+        }
+
+        private static bool TryReadWidth(string value, double minimumWidth, out double width)
+        {
+            return double.TryParse(value, NumberStyles.Float, Digits, out width)
+                && !double.IsNaN(width) && !double.IsInfinity(width) && width >= minimumWidth;
         }
     }
 }

@@ -1,6 +1,6 @@
 # ClockOid
 
-ClockOid, Windows için **412 × 324 piksellik** küçük bir WPF masaüstü saatidir. İsteğe bağlı **350 × 275** kompakt görünüm de sunar. Yedi parçalı ekran görünümü, sade kontrolleri ve animasyonlu geçişleriyle masaüstünde az yer kaplar.
+ClockOid, Windows için **412 × 324 piksellik** küçük bir WPF masaüstü saatidir. İsteğe bağlı **350 × 275** kompakt görünüm de sunar. Pencereyi iki yandaki tutamaçlardan yatay olarak boyutlandırabilir, genişliği yeniden açılışta koruyabilirsiniz. Segmentli mint saat logosu pencere başlığında ve Windows simgesinde kullanılır. Yedi parçalı ekran görünümü, sade kontrolleri ve animasyonlu geçişleriyle masaüstünde az yer kaplar.
 
 ## İlham
 
