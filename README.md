@@ -36,3 +36,7 @@ Derleme `ClockOid.exe` dosyasını oluşturur.
 ## Ayarların yeri
 
 Tercihler `%LOCALAPPDATA%\ClockOid\settings.txt` dosyasına kaydedilir.
+
+## Lisans
+
+ClockOid, [MIT Lisansı](./LICENSE) altında sunulur.
