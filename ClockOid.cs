@@ -36,6 +36,9 @@ namespace ClockOid
         private static readonly CultureInfo Digits = CultureInfo.InvariantCulture;
         private readonly string settingsPath;
         private readonly Stopwatch stopwatch = new Stopwatch();
+        private TimeSpan stopwatchBaseElapsed;
+        private DateTime nextStopwatchCheckpointUtc = DateTime.MinValue;
+        private string alarmDraft;
         private readonly DispatcherTimer timer = new DispatcherTimer();
         private readonly TranslateTransform switchShift = new TranslateTransform();
         private readonly ScaleTransform layoutScale = new ScaleTransform(1, 1);
@@ -125,16 +128,28 @@ namespace ClockOid
             ApplyWindowSize();
             ApplyTheme(false);
             lastChimeHour = HourOf(DateTime.Now);
-            alarmInput.Text = FormatAlarmTime();
+            alarmInput.Text = alarmDraft ?? FormatAlarmTime();
             Window.Topmost = pin.IsChecked == true;
 
             tabs[0].Click += (sender, args) => SwitchTo(Mode.Clock);
             tabs[1].Click += (sender, args) => SwitchTo(Mode.Stopwatch);
             tabs[2].Click += (sender, args) => SwitchTo(Mode.Alarm);
             stopwatchStart.Click += (sender, args) => ToggleStopwatch();
-            stopwatchReset.Click += (sender, args) => { stopwatch.Reset(); Refresh(DateTime.Now); };
+            stopwatchReset.Click += (sender, args) =>
+            {
+                stopwatch.Reset();
+                stopwatchBaseElapsed = TimeSpan.Zero;
+                SaveSettings();
+                Refresh(DateTime.Now);
+            };
             alarmSet.Click += (sender, args) => ApplyAlarm();
-            alarmInput.TextChanged += (sender, args) => { invalidAlarm = false; Refresh(DateTime.Now); };
+            alarmInput.TextChanged += (sender, args) =>
+            {
+                invalidAlarm = false;
+                TimeSpan draftTime;
+                alarmDraft = TryReadAlarm(alarmInput.Text, out draftTime) ? alarmInput.Text : null;
+                Refresh(DateTime.Now);
+            };
             alarmInput.KeyDown += (sender, args) =>
             {
                 if (args.Key != Key.Enter) return;
@@ -170,8 +185,12 @@ namespace ClockOid
 
             timer.Tick += (sender, args) => Tick(DateTime.Now);
             Window.SizeChanged += (sender, args) => UpdateLayoutSize();
-            Window.Closed += (sender, args) => timer.Stop();
-            SwitchTo(Mode.Clock);
+            Window.Closed += (sender, args) =>
+            {
+                SaveSettings();
+                timer.Stop();
+            };
+            SwitchTo(mode);
         }
 
         private T Find<T>(string name) where T : class
@@ -299,6 +318,7 @@ namespace ClockOid
                 actions[index].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
             }
             Refresh(DateTime.Now);
+            SaveSettings();
             if (animate)
             {
                 Reveal(screenContent);
@@ -341,8 +361,14 @@ namespace ClockOid
 
         private void ToggleStopwatch()
         {
-            if (stopwatch.IsRunning) stopwatch.Stop();
+            if (stopwatch.IsRunning)
+            {
+                stopwatch.Stop();
+                stopwatchBaseElapsed = AddElapsed(stopwatchBaseElapsed, stopwatch.Elapsed);
+                stopwatch.Reset();
+            }
             else stopwatch.Start();
+            SaveSettings();
             Refresh(DateTime.Now);
         }
 
@@ -356,6 +382,7 @@ namespace ClockOid
             else if (alarmOn && alarmInput.Text == FormatAlarmTime())
             {
                 alarmOn = false;
+                alarmDraft = null;
             }
             else
             {
@@ -373,6 +400,7 @@ namespace ClockOid
                 alarmOn = true;
                 lastAlarmDate = now.TimeOfDay >= alarmTime ? now.Date : DateTime.MinValue;
                 alarmInput.Text = FormatAlarmTime();
+                alarmDraft = null;
             }
             SaveSettings();
             Refresh(DateTime.Now);
@@ -406,12 +434,13 @@ namespace ClockOid
                 nextRing = now.AddSeconds(1.5);
             }
 
+            CheckpointStopwatchIfNeeded();
             Refresh(now);
         }
 
         private void Refresh(DateTime now)
         {
-            TimeSpan elapsed = stopwatch.Elapsed;
+            TimeSpan elapsed = GetStopwatchElapsed();
             TimeSpan interval = mode == Mode.Stopwatch && stopwatch.IsRunning ? TimeSpan.FromMilliseconds(25) : TimeSpan.FromMilliseconds(180);
             if (timer.Interval != interval) timer.Interval = interval;
             if (!timer.IsEnabled) timer.Start();
@@ -484,43 +513,100 @@ namespace ClockOid
 
         private void LoadSettings()
         {
+            string[] values = null;
             try
             {
-                string[] values = File.ReadAllLines(settingsPath);
-                TimeSpan time;
-                DateTime last;
-                if (values.Length < 6 || !TryReadAlarm(values[0], out time)) return;
-                alarmTime = time;
-                alarmOn = values[1] == "1";
-                twelveHour = values[2] == "1";
-                chime.IsChecked = values[3] == "1";
-                pin.IsChecked = values[4] == "1";
-                if (DateTime.TryParseExact(values[5], "yyyy-MM-dd", Digits, DateTimeStyles.None, out last)) lastAlarmDate = last;
-                theme.IsChecked = values.Length > 6 && values[6] == "1";
-                compactWindow = values.Length > 7 && values[7] == "1";
-                double storedWidth;
-                if (values.Length > 8 && TryReadWidth(values[8], 380, out storedWidth)) normalWindowWidth = storedWidth;
-                if (values.Length > 9 && TryReadWidth(values[9], 320, out storedWidth)) compactWindowWidth = storedWidth;
+                values = File.ReadAllLines(settingsPath);
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+            if (values == null) return;
+
+            TimeSpan parsedTime = TimeSpan.Zero;
+            bool hasAlarmTime = values.Length > 0 && TryReadAlarm(values[0], out parsedTime);
+            if (hasAlarmTime) alarmTime = parsedTime;
+            if (values.Length > 1) alarmOn = hasAlarmTime && values[1] == "1";
+            if (values.Length > 2) twelveHour = values[2] == "1";
+            if (values.Length > 3) chime.IsChecked = values[3] == "1";
+            if (values.Length > 4) pin.IsChecked = values[4] == "1";
+
+            DateTime lastAlarm;
+            if (values.Length > 5 && DateTime.TryParseExact(values[5], "yyyy-MM-dd", Digits, DateTimeStyles.None, out lastAlarm))
+                lastAlarmDate = lastAlarm;
+            if (values.Length > 6) theme.IsChecked = values[6] == "1";
+            if (values.Length > 7) compactWindow = values[7] == "1";
+
+            double storedWidth;
+            if (values.Length > 8 && TryReadWidth(values[8], 380, out storedWidth)) normalWindowWidth = storedWidth;
+            if (values.Length > 9 && TryReadWidth(values[9], 320, out storedWidth)) compactWindowWidth = storedWidth;
+
+            TimeSpan parsedDraft;
+            if (values.Length > 10 && TryReadAlarm(values[10], out parsedDraft)) alarmDraft = values[10];
+
+            long stopwatchTicks = 0;
+            bool hasStopwatchElapsed = values.Length > 11
+                && long.TryParse(values[11], NumberStyles.Integer, Digits, out stopwatchTicks)
+                && stopwatchTicks >= 0;
+            if (hasStopwatchElapsed)
+                stopwatchBaseElapsed = TimeSpan.FromTicks(stopwatchTicks);
+
+            bool resumeStopwatch = values.Length > 12 && values[12] == "1";
+            DateTime savedAtUtc = DateTime.MinValue;
+            DateTime currentUtc = DateTime.UtcNow;
+            bool hasStopwatchCheckpoint = values.Length > 13
+                && DateTime.TryParseExact(values[13], "o", Digits, DateTimeStyles.RoundtripKind, out savedAtUtc);
+            if (resumeStopwatch && hasStopwatchElapsed && hasStopwatchCheckpoint)
+            {
+                TimeSpan closedDuration = currentUtc - savedAtUtc.ToUniversalTime();
+                if (closedDuration > TimeSpan.Zero)
+                    stopwatchBaseElapsed = AddElapsed(stopwatchBaseElapsed, closedDuration);
+                stopwatch.Start();
+            }
+            nextStopwatchCheckpointUtc = currentUtc.AddSeconds(10);
+
+            int savedMode;
+            if (values.Length > 14 && int.TryParse(values[14], NumberStyles.None, Digits, out savedMode)
+                && savedMode >= (int)Mode.Clock && savedMode <= (int)Mode.Alarm)
+                mode = (Mode)savedMode;
         }
 
         private void SaveSettings()
         {
+            DateTime savedAtUtc = DateTime.UtcNow;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
-                string temporary = settingsPath + ".tmp";
+                string temporary = settingsPath + "." + Process.GetCurrentProcess().Id.ToString(Digits) + ".tmp";
                 File.WriteAllLines(temporary, new[] { FormatAlarmTime(), Flag(alarmOn), Flag(twelveHour),
                     Flag(chime.IsChecked == true), Flag(pin.IsChecked == true), lastAlarmDate.ToString("yyyy-MM-dd", Digits),
                     Flag(theme.IsChecked == true), Flag(compactWindow), normalWindowWidth.ToString("R", Digits),
-                    compactWindowWidth.ToString("R", Digits) });
+                    compactWindowWidth.ToString("R", Digits), alarmDraft ?? string.Empty,
+                    GetStopwatchElapsed().Ticks.ToString(Digits), Flag(stopwatch.IsRunning),
+                    savedAtUtc.ToString("o", Digits), ((int)mode).ToString(Digits) });
                 if (File.Exists(settingsPath)) File.Replace(temporary, settingsPath, null);
                 else File.Move(temporary, settingsPath);
+                nextStopwatchCheckpointUtc = savedAtUtc.AddSeconds(10);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (IOException) { nextStopwatchCheckpointUtc = DateTime.UtcNow.AddSeconds(5); }
+            catch (UnauthorizedAccessException) { nextStopwatchCheckpointUtc = DateTime.UtcNow.AddSeconds(5); }
+        }
+
+        private void CheckpointStopwatchIfNeeded()
+        {
+            if (stopwatch.IsRunning && DateTime.UtcNow >= nextStopwatchCheckpointUtc)
+                SaveSettings();
+        }
+
+        private TimeSpan GetStopwatchElapsed()
+        {
+            return AddElapsed(stopwatchBaseElapsed, stopwatch.Elapsed);
+        }
+
+        private static TimeSpan AddElapsed(TimeSpan elapsed, TimeSpan additional)
+        {
+            if (additional <= TimeSpan.Zero) return elapsed;
+            if (elapsed.Ticks > TimeSpan.MaxValue.Ticks - additional.Ticks) return TimeSpan.MaxValue;
+            return TimeSpan.FromTicks(elapsed.Ticks + additional.Ticks);
         }
 
         private static string Flag(bool value)
